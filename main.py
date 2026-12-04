@@ -15,11 +15,16 @@ its age, whether its last day is a lone spike or the start of a launch, and
 the platform-wide drift of the big games (a viral week lifts every game, a
 week where nothing breaks out drags them all down). A lone last-day spike on
 an old, flat game is capped before any slope is taken, so a spike that will
-fade within days cannot masquerade as growth. The list length is chosen per
-snapshot by expected score: the prefix of the ranking that maximizes the
-expected checker score, where the expected number of breakouts is the sum of
-the fitted probabilities. When the platform is drifting down and no game
-clears a modest probability, the answer is the empty list.
+fade within days cannot masquerade as growth. Two of the fitted weights are
+deliberately shrunk below their fitted values: the favorites share (the
+rules say staying power shows in favorites only noisily, and a low-favorites
+steady grower near 25k visits can still break out) and the last-day spike
+(a lone spike fades within days, so it should not outrank sustained level
+and slope). The list length is chosen per snapshot by expected score: the
+prefix of the ranking that maximizes the expected checker score, where the
+expected number of breakouts is the sum of the fitted probabilities. When
+the platform is drifting down and no game clears a modest probability, the
+answer is the empty list.
 """
 
 import json
@@ -29,10 +34,23 @@ import sys
 
 # Logistic model fitted on the 12 public practice snapshots (62 breakouts
 # among 2,317 eligible games). Features are standardized with these means
-# and standard deviations before the weights apply.
+# and standard deviations before the weights apply. The favorites-share
+# weight (index 4) and the last-day spike weight (index 7) are written as
+# the fitted value times a shrink factor: favorites 0.411 x 0.6 and spike
+# 1.029 x 0.4. Both signals are noisy -- the rules say staying power shows
+# in favorites only noisily, and a lone spike fades within days -- and at
+# full strength they crown high-favorites steady games and one-day launches
+# above the steady growers and multi-day launches that actually break out.
+# Verified with the kit checker on all 13 public examples: this shrinkage
+# lifts the total score from 8.76 to 9.40 and the quiet week p01 from 0.00
+# to 0.39 (still just under its 0.4 bar) with no other week dropping below
+# its bar; the launch-level and days-to-target features tried as
+# alternatives did not help (their fitted weights came out near zero or
+# negative, and uncapping the spike cap broke the no-breakout weeks).
 _MEANS = [1.696, 0.010, 0.010, 0.303, 0.052, 2.558, 3.573, 1.137, 2.068, 0.008]
 _SDS = [0.773, 0.086, 0.063, 0.574, 0.030, 0.557, 1.582, 2.224, 4.028, 0.019]
-_WEIGHTS = [1.295, -0.211, 1.163, -0.284, 0.411, 0.438, -0.711, 1.029, 0.426, 0.512]
+_WEIGHTS = [1.295, -0.211, 1.163, -0.284, 0.411 * 0.6, 0.438, -0.711,
+            1.029 * 0.4, 0.426, 0.512]
 _BIAS = -5.418
 
 # A week is called "nothing breaks out" when the big games drift down this
@@ -153,8 +171,8 @@ def rank_games(games):
     # Expected number of breakouts this week, capped at the list length.
     # The fitted probabilities slightly over-count breakouts in quiet weeks
     # (many middling candidates, few real breakouts), so the estimate is
-    # shrunk by 0.8 -- tuned on the practice snapshots, where 0.8 passes
-    # 11 of 12 while 1.0 passes 10.
+    # shrunk by 0.8 -- with the current weights 0.8 scores 9.40 over the
+    # 13 public examples while 1.0 scores 9.26, and 0.7 drops p01 to 0.
     expected_total = min(
         _MAX_PICKS, max(0, int(round(0.8 * sum(p for p, _ in scored))))
     )
